@@ -134,6 +134,87 @@ export interface CountFilters {
   bucket?: string
 }
 
+export interface MediaAnalysisResult {
+  media_type: "image" | "video"
+  filename: string
+  camera_id: string
+  width: number
+  height: number
+  fps: number
+  frames_processed: number
+  sharpness_median: number
+  blur_rate: number
+  feasibility_passed: boolean
+  feasibility_notes: string[]
+  people_detected: number
+  utensils_detected: number
+  detections_sample: Array<{
+    track_id: string
+    bbox: number[]
+    confidence: number
+    ppe: Record<
+      string,
+      { state: string; confidence: number; visibility: string; area_pixels: number }
+    >
+  }>
+  compliance_events: Array<{
+    item: string
+    status: string
+    track_id: string
+    confidence: number
+    occurred_at: string
+  }>
+  count_events: Array<{
+    class_name: string
+    mode: string
+    direction: string
+    count: number
+    occurred_at: string
+  }>
+  persisted_compliance: number
+  persisted_counts: number
+  annotated_evidence_key: string | null
+  annotated_preview_url: string | null
+  annotated_video_key: string | null
+  annotated_video_url: string | null
+  model_version: string
+  disclaimer: string
+}
+
+export interface LiveStreamFrame {
+  type: "frame"
+  frame_index: number
+  total_frames: number
+  timestamp_sec: number
+  sharpness: number
+  people: Array<{
+    track_id: string
+    bbox: number[]
+    confidence: number
+    ppe: Record<
+      string,
+      { state: string; confidence: number; visibility: string; area_pixels: number }
+    >
+  }>
+  utensils_in_frame: number
+  running_counts: Record<string, number>
+  new_compliance_events: Array<{
+    item: string
+    status: string
+    track_id: string
+    confidence: number
+    occurred_at: string
+  }>
+  new_count_events: Array<{
+    class_name: string
+    mode: string
+    direction: string
+    count: number
+    occurred_at: string
+  }>
+  image_b64: string
+}
+
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? ""
 const STORAGE_KEY = "kv_auth_session"
 
@@ -337,4 +418,97 @@ export const api = {
     request<ServiceTokenRecord>(`/api/v1/auth/service-tokens/${encodeURIComponent(tokenId)}`, {
       method: "DELETE",
     }),
+
+  analyzeMedia: async (
+    file: File,
+    options: { camera_id: string; sample_fps: number; persist: boolean }
+  ): Promise<MediaAnalysisResult> => {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("camera_id", options.camera_id)
+    form.append("sample_fps", String(options.sample_fps))
+    form.append("persist", String(options.persist))
+    const response = await fetch(`${baseUrl}/api/v1/analyze/media`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+    })
+    if (!response.ok) {
+      let detail = `Analysis failed (${response.status})`
+      try {
+        const body = (await response.json()) as { detail?: string }
+        if (body.detail) detail = body.detail
+      } catch {
+        // keep status text
+      }
+      throw new Error(detail)
+    }
+    return response.json() as Promise<MediaAnalysisResult>
+  },
+
+  analyzeMediaStream: async (
+    file: File,
+    options: { camera_id: string; sample_fps: number; max_frames?: number; persist: boolean },
+    callbacks: {
+      onFrame: (frame: LiveStreamFrame) => void
+      onComplete: (result: MediaAnalysisResult) => void
+    },
+    signal?: AbortSignal
+  ): Promise<void> => {
+    const form = new FormData()
+    form.append("file", file)
+    form.append("camera_id", options.camera_id)
+    form.append("sample_fps", String(options.sample_fps))
+    if (options.max_frames !== undefined) {
+      form.append("max_frames", String(options.max_frames))
+    }
+    form.append("persist", String(options.persist))
+
+    const response = await fetch(`${baseUrl}/api/v1/analyze/stream`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: form,
+      signal,
+    })
+    if (!response.ok) {
+      let detail = `Live stream failed (${response.status})`
+      try {
+        const body = (await response.json()) as { detail?: string }
+        if (body.detail) detail = body.detail
+      } catch {
+        // keep status text
+      }
+      throw new Error(detail)
+    }
+    if (!response.body) {
+      throw new Error("Browser does not support streaming responses")
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() ?? ""
+      for (const raw of lines) {
+        const line = raw.trim()
+        if (!line) continue
+        const parsed = JSON.parse(line) as
+          | LiveStreamFrame
+          | { type: "complete"; result: MediaAnalysisResult }
+          | { type: "error"; detail: string }
+        if (parsed.type === "frame") {
+          callbacks.onFrame(parsed)
+        } else if (parsed.type === "complete") {
+          callbacks.onComplete(parsed.result)
+        } else if (parsed.type === "error") {
+          throw new Error(parsed.detail)
+        }
+      }
+    }
+  },
 }

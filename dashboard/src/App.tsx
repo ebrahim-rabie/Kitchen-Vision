@@ -10,13 +10,14 @@ import {
   Site,
 } from "./api"
 import { AdminView } from "./components/AdminView"
+import { AnalyzeView } from "./components/AnalyzeView"
 import { CamerasView } from "./components/CamerasView"
 import { CountsView } from "./components/CountsView"
 import { EventsView } from "./components/EventsView"
 import { LoginView } from "./components/LoginView"
 import { ReportsView } from "./components/ReportsView"
 
-type Tab = "overview" | "events" | "counts" | "cameras" | "reports" | "admin"
+type Tab = "overview" | "analyze" | "events" | "counts" | "cameras" | "reports" | "admin"
 
 export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => loadSession())
@@ -69,8 +70,8 @@ export default function App() {
 
   const tabs: Tab[] =
     session.role === "admin"
-      ? ["overview", "events", "counts", "cameras", "reports", "admin"]
-      : ["overview", "events", "counts", "cameras", "reports"]
+      ? ["overview", "analyze", "events", "counts", "cameras", "reports", "admin"]
+      : ["overview", "analyze", "events", "counts", "cameras", "reports"]
 
   return (
     <div className="app">
@@ -108,6 +109,9 @@ export default function App() {
 
       <main>
         {tab === "overview" && <Overview cameras={cameras} events={events} counts={counts} />}
+        {tab === "analyze" && (
+          <AnalyzeView cameras={cameras} role={session.role} onProcessed={refresh} />
+        )}
         {tab === "events" && (
           <EventsView
             cameras={cameras}

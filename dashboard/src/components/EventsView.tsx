@@ -113,7 +113,7 @@ export function EventsView({ cameras, role, username, onReviewed }: Props) {
 
       {message && <div className="notice">{message}</div>}
 
-      <div className="split-layout">
+      <div className={selected ? "split-layout" : ""}>
         <div className="table-wrap">
           <table>
             <thead>
