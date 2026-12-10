@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from api.db.session import Base
@@ -54,6 +54,9 @@ class ModelRelease(Base):
 
 class ComplianceEvent(Base):
     __tablename__ = "compliance_events"
+    __table_args__ = (
+        Index("ix_compliance_events_camera_occurred", "camera_id", "occurred_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
     camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"), nullable=False)
@@ -73,6 +76,9 @@ class ComplianceEvent(Base):
 
 class CountEvent(Base):
     __tablename__ = "count_events"
+    __table_args__ = (
+        Index("ix_count_events_camera_occurred", "camera_id", "occurred_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(128), primary_key=True)
     camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"), nullable=False)
@@ -105,6 +111,9 @@ class CountBucket(Base):
 
 class CameraHealthEvent(Base):
     __tablename__ = "camera_health_events"
+    __table_args__ = (
+        Index("ix_camera_health_events_camera_occurred", "camera_id", "occurred_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"), nullable=False)
@@ -148,3 +157,43 @@ class AuditLog(Base):
     target: Mapped[str] = mapped_column(String(255), nullable=False)
     request_id: Mapped[str | None] = mapped_column(String(128))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="viewer")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ServiceToken(Base):
+    __tablename__ = "service_tokens"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(32), nullable=False, default="ingest")
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EvidenceObject(Base):
+    __tablename__ = "evidence_objects"
+
+    opaque_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    event_id: Mapped[str | None] = mapped_column(ForeignKey("compliance_events.id"))
+    camera_id: Mapped[str] = mapped_column(ForeignKey("cameras.id"), nullable=False, index=True)
+    content_type: Mapped[str] = mapped_column(String(64), nullable=False, default="image/jpeg")
+    byte_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(128), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )

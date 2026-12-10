@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from api.auth.security import Identity, require_identity
@@ -23,6 +23,15 @@ def counts(
     end: datetime | None = Query(default=None, alias="to"),
     db: Session = Depends(get_db),
     identity: Identity = Depends(require_identity),
-) -> list[CountBucket]:
-    del identity, bucket
-    return store.list_count_buckets(db, site_id, camera_id, class_name, start, end)
+) -> list[CountBucket] | list[CountSummary]:
+    del identity
+    rows = store.list_count_buckets(db, site_id, camera_id, class_name, start, end)
+    try:
+        bucket_minutes = store.parse_bucket_minutes(bucket)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    if bucket_minutes is not None:
+        return store.rebucket_counts(rows, bucket_minutes)
+    return rows
