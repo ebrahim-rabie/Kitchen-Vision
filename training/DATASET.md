@@ -18,7 +18,33 @@ Each row is one labeled PPE region crop. Paths are resolved relative to the mani
 
 See `training/LABEL_GUIDE.md` for labeling rules.
 
-## Prepare real data
+## Stage 3 end-to-end data readiness pipeline (real footage)
+
+1. **Camera feasibility audit (Phase 0):**
+
+```powershell
+py -m training.camera_audit --video data/footage/cam01_shift1.mp4 --camera-id cam-pilot-01 --md-out data/audits/cam01.md
+```
+
+2. **Extract & deduplicate candidate frames (Phase 2):**
+
+```powershell
+py -m training.extract_frames --video data/footage/cam01_shift1.mp4 --camera-id cam-pilot-01 --output data/extracted --fps 1.0 --min-diff 0.03
+```
+
+3. **Import CVAT XML or Label Studio JSON exports:**
+
+```powershell
+py -m training.import_annotations --input data/exports/label_studio.json --format label_studio --output data/annotations/manifest.csv
+```
+
+4. **Measure Inter-Annotator Agreement on the 10% double-labeled subset (`kappa >= 0.75` or `alpha >= 0.80`):**
+
+```powershell
+py -m training.iaa --annotator-a data/annotations/double_a.csv --annotator-b data/annotations/double_b.csv
+```
+
+5. **Prepare deterministic clip-level splits & validate dataset readiness:**
 
 ```powershell
 py -m training.prepare_dataset `
@@ -27,9 +53,10 @@ py -m training.prepare_dataset `
   --dataset-version dataset-v1 `
   --authorization "authorized-client-footage-2026-01" `
   --label-guide-version label-guide-v1
+py -m training.validate_dataset --manifest data/dataset/manifest.csv --strict-volume
 ```
 
-This writes `data/dataset/manifest.csv` with deterministic `train`/`val`/`test` splits and `data/dataset/splits.json` with checksums and provenance.
+This writes `data/dataset/manifest.csv` with deterministic `train`/`val`/`test` splits and `data/dataset/splits.json` with checksums and provenance. See `training/LICENSES.md` and `docs/SIGN_OFF_CHECKLIST.md` for Phase 0–2 gates.
 
 ## Synthetic smoke dataset
 

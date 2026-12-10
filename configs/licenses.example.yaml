@@ -1,0 +1,26 @@
+# Machine-readable license & provenance template (no secrets)
+register_version: licenses-v1
+components:
+  - id: mmdetection
+    kind: detector_framework
+    license: Apache-2.0
+    commercial_ok: true
+    status: candidate
+  - id: ultralytics-yolo11
+    kind: detector_framework
+    license: AGPL-3.0-or-Enterprise
+    commercial_ok: false
+    notes: Requires Enterprise license for closed-source commercial deployment
+    status: conditional
+  - id: onnxruntime
+    kind: inference_runtime
+    license: MIT
+    commercial_ok: true
+    status: candidate
+  - id: client-kitchen-footage
+    kind: dataset
+    license: private-client-authorization
+    commercial_ok: true
+    authorization_ref: PENDING_CLIENT_SIGN_OFF
+    retention_days: 30
+    status: pending
