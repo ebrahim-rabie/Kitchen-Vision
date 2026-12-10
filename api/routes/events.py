@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from fastapi import (
@@ -158,6 +159,8 @@ def evidence_content(
     opaque_key: str,
     request: Request,
     token: str = Query(...),
+    download: bool = Query(default=False),
+    filename: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> Response:
     try:
@@ -180,12 +183,19 @@ def evidence_content(
     store.log_audit(
         db,
         actor=actor,
-        action="view_evidence",
+        action="download_evidence" if download else "view_evidence",
         target=opaque_key,
         request_id=_request_id(request),
     )
+    headers = {"Cache-Control": "private, no-store"}
+    if download:
+        default_ext = ".mp4" if obj.content_type == "video/mp4" else ".jpg"
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename or "").strip("._")
+        if not safe_name:
+            safe_name = f"evidence_{opaque_key[:12]}{default_ext}"
+        headers["Content-Disposition"] = f'attachment; filename="{safe_name}"'
     return Response(
         content=raw_bytes,
         media_type=obj.content_type,
-        headers={"Cache-Control": "private, no-store"},
+        headers=headers,
     )
