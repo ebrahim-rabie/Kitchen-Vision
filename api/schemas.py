@@ -238,3 +238,27 @@ class EvidenceOut(OrmModel):
     sha256: str
     created_at: datetime
     expires_at: datetime
+
+
+class ModelReleaseIn(BaseModel):
+    id: str
+    task: Literal["person_ppe", "person_ppe_region", "utensil"]
+    version: str
+    checksum: str
+    metrics: dict[str, object] | None = None
+    license: dict[str, object] | None = None
+
+
+class ModelReleaseOut(OrmModel):
+    id: str
+    task: str
+    version: str
+    checksum: str
+    status: str
+    metrics_json: str | None = None
+    license_json: str | None = None
+    created_at: datetime
+
+
+class ModelPromoteIn(BaseModel):
+    target_status: Literal["shadow", "active"]

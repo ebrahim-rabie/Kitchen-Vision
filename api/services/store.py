@@ -35,6 +35,7 @@ from api.schemas import (
     ComplianceEventIn,
     CountEventIn,
     CountSummary,
+    ModelReleaseIn,
     ScheduleIn,
     SchedulePatch,
     ServiceTokenIn,
@@ -755,3 +756,117 @@ def list_audit_logs(
 
 def get_evidence_object(db: Session, opaque_key: str) -> EvidenceObject | None:
     return db.get(EvidenceObject, opaque_key)
+
+
+def list_model_releases(
+    db: Session, task: str | None = None, status_filter: str | None = None
+) -> list[ModelRelease]:
+    query = select(ModelRelease)
+    if task:
+        query = query.where(ModelRelease.task == task)
+    if status_filter:
+        query = query.where(ModelRelease.status == status_filter)
+    return list(db.scalars(query.order_by(ModelRelease.created_at.desc())))
+
+
+def register_model_release(
+    db: Session,
+    payload: ModelReleaseIn,
+    actor: str = "system",
+    request_id: str | None = None,
+) -> ModelRelease:
+    if db.get(ModelRelease, payload.id) is not None:
+        raise FileExistsError(f"Model release already exists: {payload.id}")
+    row = ModelRelease(
+        id=payload.id,
+        task=payload.task,
+        version=payload.version,
+        checksum=payload.checksum,
+        status="candidate",
+        metrics_json=json.dumps(payload.metrics) if payload.metrics is not None else None,
+        license_json=json.dumps(payload.license) if payload.license is not None else None,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(row)
+    db.add(
+        AuditLog(
+            actor=actor,
+            action="register_model_release",
+            target=payload.id,
+            request_id=request_id,
+            occurred_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def promote_model_release(
+    db: Session,
+    model_id: str,
+    target_status: str,
+    actor: str = "system",
+    request_id: str | None = None,
+) -> ModelRelease | None:
+    row = db.get(ModelRelease, model_id)
+    if row is None:
+        return None
+    if target_status == "active" and row.status not in ("shadow", "active", "superseded"):
+        raise ValueError("Model must pass shadow stage before promotion to active")
+    if target_status == "active":
+        current_active = db.scalars(
+            select(ModelRelease).where(
+                ModelRelease.task == row.task,
+                ModelRelease.status == "active",
+                ModelRelease.id != row.id,
+            )
+        )
+        for prior in current_active:
+            prior.status = "superseded"
+    row.status = target_status
+    db.add(
+        AuditLog(
+            actor=actor,
+            action=f"promote_model_{target_status}",
+            target=model_id,
+            request_id=request_id,
+            occurred_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def rollback_model_release(
+    db: Session,
+    target_model_id: str,
+    actor: str = "system",
+    request_id: str | None = None,
+) -> ModelRelease | None:
+    target = db.get(ModelRelease, target_model_id)
+    if target is None:
+        return None
+    current_active = db.scalars(
+        select(ModelRelease).where(
+            ModelRelease.task == target.task,
+            ModelRelease.status == "active",
+            ModelRelease.id != target.id,
+        )
+    )
+    for active in current_active:
+        active.status = "rolled_back"
+    target.status = "active"
+    db.add(
+        AuditLog(
+            actor=actor,
+            action="rollback_model_release",
+            target=target_model_id,
+            request_id=request_id,
+            occurred_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+    db.refresh(target)
+    return target
