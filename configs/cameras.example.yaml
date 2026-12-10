@@ -1,0 +1,11 @@
+cameras:
+  - id: cam-pilot-01
+    name: Pilot prep station
+    site_id: site-main
+    rtsp_secret_ref: KV_CAM_PILOT_01_RTSP
+    active: true
+    resolution: [1280, 720]
+    fps: 15
+    sampling:
+      ppe_fps: 5
+      utensil_fps: 10

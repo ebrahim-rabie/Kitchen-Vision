@@ -1,0 +1,31 @@
+version: rules-v1
+ppe:
+  required_items:
+    hair_cover:
+      region: head
+      min_region_pixels: 1200
+      grace_seconds: 3
+      cooldown_seconds: 30
+    gloves:
+      region: hands
+      min_region_pixels: 625
+      grace_seconds: 3
+      cooldown_seconds: 30
+    mask:
+      region: head
+      min_region_pixels: 1200
+      grace_seconds: 3
+      cooldown_seconds: 30
+counting:
+  cup:
+    mode: line_crossing
+    line: [[0, 0], [100, 0]]
+    direction: positive
+    stability_seconds: 0.5
+  plate:
+    mode: line_crossing
+    line: [[0, 0], [100, 0]]
+    direction: positive
+    stability_seconds: 0.5
+  plate_stack:
+    mode: disabled
