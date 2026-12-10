@@ -1,39 +1,103 @@
-import { useEffect, useState } from "react"
-import { api, Camera, ComplianceEvent, CountSummary } from "./api"
+import { useCallback, useEffect, useState } from "react"
+import {
+  api,
+  AuthSession,
+  Camera,
+  ComplianceEvent,
+  CountSummary,
+  loadSession,
+  saveSession,
+  Site,
+} from "./api"
+import { AdminView } from "./components/AdminView"
+import { CamerasView } from "./components/CamerasView"
+import { CountsView } from "./components/CountsView"
+import { EventsView } from "./components/EventsView"
+import { LoginView } from "./components/LoginView"
+import { ReportsView } from "./components/ReportsView"
 
-type Tab = "overview" | "events" | "counts" | "cameras" | "reports"
-
-const tabs: Tab[] = ["overview", "events", "counts", "cameras", "reports"]
+type Tab = "overview" | "events" | "counts" | "cameras" | "reports" | "admin"
 
 export default function App() {
+  const [session, setSession] = useState<AuthSession | null>(() => loadSession())
   const [tab, setTab] = useState<Tab>("overview")
+  const [sites, setSites] = useState<Site[]>([])
   const [cameras, setCameras] = useState<Camera[]>([])
   const [events, setEvents] = useState<ComplianceEvent[]>([])
   const [counts, setCounts] = useState<CountSummary[]>([])
   const [ready, setReady] = useState(false)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    Promise.all([api.ready(), api.cameras(), api.events(), api.counts()])
-      .then(([health, cameraPage, eventPage, countRows]) => {
+  const refresh = useCallback(() => {
+    if (!session) return
+    setError("")
+    Promise.all([api.ready(), api.sites(), api.cameras(), api.events({ page_size: 100 }), api.counts()])
+      .then(([health, siteRows, cameraPage, eventPage, countRows]) => {
         setReady(health.status === "ready")
+        setSites(siteRows)
         setCameras(cameraPage.items)
         setEvents(eventPage.items)
         setCounts(countRows)
       })
-      .catch((reason: Error) => setError(reason.message))
-  }, [])
+      .catch((reason: Error) => {
+        setError(reason.message)
+        if (reason.message.toLowerCase().includes("401") || reason.message.toLowerCase().includes("credential")) {
+          saveSession(null)
+          setSession(null)
+        }
+      })
+  }, [session])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  function handleLogin(next: AuthSession) {
+    saveSession(next)
+    setSession(next)
+    setTab("overview")
+  }
+
+  function handleLogout() {
+    saveSession(null)
+    setSession(null)
+  }
+
+  if (!session) {
+    return <LoginView onLogin={handleLogin} />
+  }
+
+  const tabs: Tab[] =
+    session.role === "admin"
+      ? ["overview", "events", "counts", "cameras", "reports", "admin"]
+      : ["overview", "events", "counts", "cameras", "reports"]
 
   return (
     <div className="app">
       <header>
-        <h1>Kitchen Vision</h1>
-        <span className={`status ${ready ? "ok" : "bad"}`}>
-          {ready ? "API ready" : "API unavailable"}
-        </span>
+        <div>
+          <h1>Kitchen Vision</h1>
+          <span className="muted">Assistive PPE &amp; Utensil Monitoring</span>
+        </div>
+        <div className="header-actions">
+          <span className={`status ${ready ? "ok" : "bad"}`}>
+            {ready ? "API ready" : "API unavailable"}
+          </span>
+          <span className="user-pill">
+            {session.username} <strong>({session.role})</strong>
+          </span>
+          <button onClick={refresh}>Refresh</button>
+          <button onClick={handleLogout}>Sign out</button>
+        </div>
       </header>
-      {!ready && <div className="banner">Camera or inference health is not current. Missing data is not zero violations.</div>}
-      {error && <div className="banner">{error}</div>}
+
+      {!ready && (
+        <div className="banner">
+          Camera or inference health is not current. Missing data is not zero violations.
+        </div>
+      )}
+      {error && <div className="banner error">{error}</div>}
+
       <nav>
         {tabs.map((item) => (
           <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>
@@ -41,121 +105,63 @@ export default function App() {
           </button>
         ))}
       </nav>
+
       <main>
         {tab === "overview" && <Overview cameras={cameras} events={events} counts={counts} />}
-        {tab === "events" && <Events events={events} />}
-        {tab === "counts" && <Counts counts={counts} />}
-        {tab === "cameras" && <Cameras cameras={cameras} />}
-        {tab === "reports" && <Reports />}
+        {tab === "events" && (
+          <EventsView
+            cameras={cameras}
+            role={session.role}
+            username={session.username}
+            onReviewed={refresh}
+          />
+        )}
+        {tab === "counts" && <CountsView cameras={cameras} />}
+        {tab === "cameras" && (
+          <CamerasView cameras={cameras} sites={sites} role={session.role} onRefresh={refresh} />
+        )}
+        {tab === "reports" && <ReportsView role={session.role} username={session.username} />}
+        {tab === "admin" && session.role === "admin" && <AdminView />}
       </main>
     </div>
   )
 }
 
-function Overview({ cameras, events, counts }: { cameras: Camera[]; events: ComplianceEvent[]; counts: CountSummary[] }) {
+function Overview({
+  cameras,
+  events,
+  counts,
+}: {
+  cameras: Camera[]
+  events: ComplianceEvent[]
+  counts: CountSummary[]
+}) {
+  const activeCameras = cameras.filter((c) => c.active).length
   const violations = events.filter((event) => event.status === "violation").length
   const unclear = events.filter((event) => event.status === "unclear").length
+  const pendingReview = events.filter((event) => event.review_state === "pending").length
   const totalCount = counts.reduce((sum, row) => sum + row.count, 0)
+  const unclearRate = events.length > 0 ? `${Math.round((unclear / events.length) * 100)}%` : "0%"
+
   return (
     <section>
       <h2>Overview</h2>
       <div className="cards">
-        <Card label="Cameras" value={cameras.length} />
+        <Card label="Active cameras" value={`${activeCameras} / ${cameras.length}`} />
         <Card label="Violation events" value={violations} />
-        <Card label="Unclear events" value={unclear} />
+        <Card label="Unclear events" value={`${unclear} (${unclearRate})`} />
+        <Card label="Pending review" value={pendingReview} />
         <Card label="Counted utensils" value={totalCount} />
       </div>
     </section>
   )
 }
 
-function Card({ label, value }: { label: string; value: number }) {
+function Card({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="card">
       <span>{label}</span>
       <strong>{value}</strong>
     </div>
-  )
-}
-
-function Events({ events }: { events: ComplianceEvent[] }) {
-  return (
-    <section>
-      <h2>Events</h2>
-      <table>
-        <thead>
-          <tr><th>Time</th><th>Camera</th><th>Item</th><th>Status</th><th>Review</th></tr>
-        </thead>
-        <tbody>
-          {events.map((event) => (
-            <tr key={event.id}>
-              <td>{new Date(event.occurred_at).toLocaleString()}</td>
-              <td>{event.camera_id}</td>
-              <td>{event.item}</td>
-              <td>{event.status}</td>
-              <td>{event.review_state}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function Counts({ counts }: { counts: CountSummary[] }) {
-  return (
-    <section>
-      <h2>Counts</h2>
-      <table>
-        <thead>
-          <tr><th>Bucket</th><th>Camera</th><th>Class</th><th>Mode</th><th>Count</th></tr>
-        </thead>
-        <tbody>
-          {counts.map((row, index) => (
-            <tr key={`${row.camera_id}-${row.class_name}-${index}`}>
-              <td>{new Date(row.bucket_start).toLocaleString()}</td>
-              <td>{row.camera_id}</td>
-              <td>{row.class_name}</td>
-              <td>{row.mode}</td>
-              <td>{row.count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function Cameras({ cameras }: { cameras: Camera[] }) {
-  return (
-    <section>
-      <h2>Cameras</h2>
-      <table>
-        <thead>
-          <tr><th>ID</th><th>Name</th><th>Active</th><th>Resolution</th><th>FPS</th></tr>
-        </thead>
-        <tbody>
-          {cameras.map((camera) => (
-            <tr key={camera.id}>
-              <td>{camera.id}</td>
-              <td>{camera.name}</td>
-              <td>{camera.active ? "yes" : "no"}</td>
-              <td>{camera.resolution ?? "-"}</td>
-              <td>{camera.fps ?? "-"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  )
-}
-
-function Reports() {
-  return (
-    <section>
-      <h2>Reports</h2>
-      <p>CSV export is available from /api/v1/exports/events.csv and /api/v1/exports/counts.csv.</p>
-      <p>Email scheduling is available through /api/v1/report-schedules.</p>
-    </section>
   )
 }
