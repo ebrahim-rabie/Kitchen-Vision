@@ -15,6 +15,8 @@ from api.routes import (
     exports,
     health,
     ingest,
+    metrics,
+    models,
     report_schedules,
     sites,
 )
@@ -58,6 +60,7 @@ async def add_request_id(request: Request, call_next) -> Response:
 
 
 app.include_router(health.router)
+app.include_router(metrics.router)
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(audit.router, prefix="/api/v1")
 app.include_router(sites.router, prefix="/api/v1")
@@ -67,4 +70,5 @@ app.include_router(events.evidence_router, prefix="/api/v1")
 app.include_router(counts.router, prefix="/api/v1")
 app.include_router(exports.router, prefix="/api/v1")
 app.include_router(ingest.router, prefix="/api/v1")
+app.include_router(models.router, prefix="/api/v1")
 app.include_router(report_schedules.router, prefix="/api/v1")
