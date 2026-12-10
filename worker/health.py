@@ -5,6 +5,14 @@ from typing import Literal
 CameraState = Literal["online", "offline", "degraded"]
 
 
+@dataclass(frozen=True)
+class CameraHealthDraft:
+    camera_id: str
+    state: CameraState
+    occurred_at: datetime
+    reason: str | None = None
+
+
 @dataclass
 class CameraHealth:
     camera_id: str
